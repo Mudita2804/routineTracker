@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Daily Routine Tracker</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+
+  <!-- ✅ STEP 1: Paste your Firebase config here -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+      from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, getDocs }
+      from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    // ✅ STEP 2: Replace this with YOUR firebaseConfig from Firebase console
+    const firebaseConfig = {
+      apiKey: "AIzaSyCUOyf1t5RLQ8wzMuMcBsVV0m8CxvYlTqM",
+  authDomain: "daily-routine-tracker-a3076.firebaseapp.com",
+  projectId: "daily-routine-tracker-a3076",
+  storageBucket: "daily-routine-tracker-a3076.firebasestorage.app",
+  messagingSenderId: "359645321247",
+  appId: "1:359645321247:web:975c998adb75ea4d5e1d2a"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+
+    let currentUser = null;
+
+    const now = new Date();
+    const todayKey = now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+
+    // ─── Auth state ───────────────────────────────────────────────
+    onAuthStateChanged(auth, async user => {
+      if (user) {
+        currentUser = user;
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('app-screen').style.display = 'block';
+        document.getElementById('user-name').textContent = user.displayName;
+        document.getElementById('user-avatar').src = user.photoURL;
+        await loadTodayFromDB();
+        restoreUI();
+        updateProgress();
+      } else {
+        currentUser = null;
+        document.getElementById('login-screen').style.display = 'flex';
+        document.getElementById('app-screen').style.display = 'none';
+      }
+    });
+
+    window.signInWithGoogle = async () => {
+      try { await signInWithPopup(auth, provider); }
+      catch(e) { console.error(e); alert('Sign in failed: ' + e.message); }
+    };
+
+    window.signOutUser = async () => {
+      await signOut(auth);
+    };
+
+    // ─── Firestore helpers ────────────────────────────────────────
+    async function loadTodayFromDB() {
+      if (!currentUser) return;
+      const ref = doc(db, 'users', currentUser.uid, 'logs', todayKey);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const data = snap.data();
+        KEYS.forEach(k => {
+          vals[k] = data.vals?.[k] || 0;
+          checks[k] = data.checks?.[k] || false;
+        });
+      }
+    }
+
+    async function loadHistoryFromDB() {
+      if (!currentUser) return {};
+      const ref = collection(db, 'users', currentUser.uid, 'logs');
+      const snap = await getDocs(ref);
+      const hist = {};
+      snap.forEach(d => { hist[d.id] = d.data(); });
+      return hist;
+    }
+
+    window.saveToFirestore = async () => {
+      if (!currentUser) return;
+      const ref = doc(db, 'users', currentUser.uid, 'logs', todayKey);
+      await setDoc(ref, {
+        checks: { ...checks },
+        vals: { ...vals },
+        score: KEYS.filter(k => checks[k]).length,
+        savedAt: new Date().toISOString()
+      });
+    };
+
+    window.getHistory = loadHistoryFromDB;
+  </script>
+
+  <style>
+    :root {
+      --bg:#F7F6F2; --surface:#FFFFFF; --border:#E4E2DA; --border-light:#EDEBE5;
+      --text-primary:#1A1915; --text-secondary:#6B6860; --text-tertiary:#A8A69F;
+      --accent:#2D5F2E; --accent-light:#EAF3DE; --accent-text:#27500A;
+      --amber:#854F0B; --amber-light:#FAEEDA;
+      --blue:#185FA5; --blue-light:#E6F1FB;
+      --purple:#534AB7; --purple-light:#EEEDFE;
+      --radius-sm:8px; --radius-md:12px; --radius-lg:16px;
+      --shadow:0 1px 3px rgba(0,0,0,0.06),0 1px 2px rgba(0,0,0,0.04);
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text-primary);min-height:100vh}
+    input,button,select{font-family:inherit}
+    input[type=text],input[type=number]{background:var(--bg);border:0.5px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;font-size:14px;color:var(--text-primary);outline:none;transition:border-color 0.15s}
+    input[type=text]:focus,input[type=number]:focus{border-color:var(--accent)}
+    input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;background:var(--border);outline:none;cursor:pointer}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.2)}
+
+    /* Login screen */
+    #login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+    .login-card{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-lg);padding:2.5rem 2rem;text-align:center;max-width:360px;width:100%;box-shadow:var(--shadow)}
+    .login-icon{font-size:48px;margin-bottom:1rem}
+    .login-title{font-size:22px;font-weight:600;margin-bottom:0.5rem}
+    .login-sub{font-size:14px;color:var(--text-secondary);margin-bottom:2rem;line-height:1.5}
+    .google-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:12px;border:0.5px solid var(--border);border-radius:var(--radius-md);background:var(--surface);font-size:15px;font-weight:500;cursor:pointer;transition:all 0.15s}
+    .google-btn:hover{background:var(--bg)}
+    .google-btn img{width:20px;height:20px}
+    .login-note{font-size:12px;color:var(--text-tertiary);margin-top:1rem}
+
+    /* App */
+    #app-screen{display:none}
+    .app{max-width:480px;margin:0 auto;padding:24px 16px 48px}
+    .screen{display:none}
+    .screen.active{display:block}
+
+    /* Top bar */
+    .top-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+    .user-info{display:flex;align-items:center;gap:8px}
+    .user-avatar{width:32px;height:32px;border-radius:50%;border:1.5px solid var(--border)}
+    .user-name{font-size:13px;font-weight:500;color:var(--text-primary)}
+    .signout-btn{font-size:12px;color:var(--text-secondary);background:none;border:none;cursor:pointer;padding:4px 8px;border-radius:var(--radius-sm)}
+    .signout-btn:hover{background:var(--bg);color:var(--text-primary)}
+    .date-header{margin-bottom:16px}
+    .date-text{font-size:20px;font-weight:600}
+    .date-sub{font-size:12px;color:var(--text-secondary);margin-top:3px}
+    .header-row{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:16px}
+    .hist-link{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--blue);background:none;border:none;cursor:pointer;padding:4px 0}
+    .hist-link:hover{text-decoration:underline}
+
+    /* Progress */
+    .progress-summary{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-lg);padding:16px;margin-bottom:12px;display:flex;align-items:center;gap:16px;box-shadow:var(--shadow)}
+    .ring-wrap{position:relative;width:60px;height:60px;flex-shrink:0}
+    .ring-wrap svg{transform:rotate(-90deg)}
+    .ring-count{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:14px;font-weight:600;font-family:'DM Mono',monospace}
+    .progress-info{flex:1}
+    .progress-title{font-size:14px;font-weight:600}
+    .progress-sub{font-size:12px;color:var(--text-secondary);margin-top:3px}
+
+    /* Cards */
+    .tracker-card{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-lg);padding:14px 16px;margin-bottom:10px;box-shadow:var(--shadow);transition:border-color 0.2s}
+    .tracker-card.done{border-color:#A8C98A}
+    .tracker-row{display:flex;align-items:center;gap:12px}
+    .tracker-icon{width:38px;height:38px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0}
+    .tracker-info{flex:1;min-width:0}
+    .tracker-title{font-size:14px;font-weight:600}
+    .tracker-desc{font-size:12px;color:var(--text-secondary);margin-top:2px}
+    .check-btn{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;transition:all 0.2s;color:var(--text-tertiary)}
+    .check-btn.done{background:var(--accent-light);border-color:var(--accent);color:var(--accent-text)}
+    .input-area{display:flex;align-items:center;gap:10px;margin-top:12px}
+    .input-area input[type=range]{flex:1}
+    .input-area input[type=number]{width:100px}
+    .val-label{font-size:13px;font-weight:500;min-width:72px;text-align:right;font-family:'DM Mono',monospace}
+
+    /* Save */
+    .save-btn{width:100%;padding:13px;border:0.5px solid var(--border);border-radius:var(--radius-md);background:transparent;font-size:15px;font-weight:500;cursor:pointer;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;transition:all 0.2s}
+    .save-btn:hover{background:var(--bg)}
+    .save-btn.all-done{background:var(--accent-light);border-color:var(--accent);color:var(--accent-text)}
+    .save-btn:disabled{opacity:0.6;cursor:not-allowed}
+
+    /* Calendar */
+    .cal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+    .back-btn{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--blue);background:none;border:none;cursor:pointer;padding:0}
+    .back-btn:hover{text-decoration:underline}
+    .cal-nav{display:flex;align-items:center;gap:8px}
+    .cal-nav-btn{border:0.5px solid var(--border);border-radius:var(--radius-sm);background:transparent;cursor:pointer;padding:6px 10px;color:var(--text-secondary);font-size:14px;transition:all 0.15s}
+    .cal-nav-btn:hover{background:var(--surface);color:var(--text-primary)}
+    .cal-month{font-size:16px;font-weight:600}
+    .streak-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+    .stat-box{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-md);padding:12px;text-align:center;box-shadow:var(--shadow)}
+    .stat-val{font-size:24px;font-weight:600;font-family:'DM Mono',monospace}
+    .stat-lbl{font-size:11px;color:var(--text-secondary);margin-top:2px}
+    .legend{display:flex;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+    .legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
+    .legend-dot{width:12px;height:12px;border-radius:3px}
+    .cal-wrap{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-lg);padding:14px;box-shadow:var(--shadow);margin-bottom:12px}
+    .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+    .cal-day-label{text-align:center;font-size:11px;color:var(--text-tertiary);padding:4px 0;font-weight:500}
+    .cal-cell{aspect-ratio:1;border-radius:var(--radius-sm);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;cursor:pointer;border:0.5px solid transparent;transition:all 0.15s;position:relative}
+    .cal-cell:hover{border-color:var(--border)}
+    .cal-cell.other-month{color:var(--text-tertiary)}
+    .cal-cell.today{border-color:var(--border)!important;font-weight:600}
+    .cal-cell.perfect{background:var(--accent-light);color:var(--accent-text);font-weight:600}
+    .cal-cell.partial{background:var(--amber-light);color:var(--amber)}
+    .streak-badge{font-size:10px;margin-top:1px;line-height:1}
+    .day-detail{background:var(--surface);border:0.5px solid var(--border-light);border-radius:var(--radius-lg);padding:14px 16px;margin-top:12px;box-shadow:var(--shadow)}
+    .day-detail-title{font-size:14px;font-weight:600;margin-bottom:10px}
+    .detail-row{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:0.5px solid var(--border-light);font-size:13px}
+    .detail-row:last-child{border-bottom:none}
+    .detail-label{color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+    .detail-val{font-weight:500;display:flex;align-items:center;gap:6px;font-family:'DM Mono',monospace;font-size:12px}
+    .tick{color:var(--accent)}.cross{color:#A32D2D}
+    .loading{text-align:center;padding:2rem;color:var(--text-secondary);font-size:14px}
+    .saving-indicator{font-size:12px;color:var(--text-secondary);text-align:center;margin-top:8px;min-height:20px}
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-icon">🏃</div>
+    <div class="login-title">Daily Routine Tracker</div>
+    <div class="login-sub">Track your water, steps, workout, squats and push-ups every day. Your data syncs across all your devices.</div>
+    <button class="google-btn" onclick="signInWithGoogle()">
+      <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google"/>
+      Continue with Google
+    </button>
+    <div class="login-note">Your data is saved securely to your Google account</div>
+  </div>
+</div>
+
+<!-- APP SCREEN -->
+<div id="app-screen">
+  <div class="app">
+
+    <!-- TRACKER -->
+    <div class="screen active" id="screen-tracker">
+      <div class="top-bar">
+        <div class="user-info">
+          <img class="user-avatar" id="user-avatar" src="" alt="avatar"/>
+          <span class="user-name" id="user-name"></span>
+        </div>
+        <button class="signout-btn" onclick="signOutUser()"><i class="ti ti-logout"></i> Sign out</button>
+      </div>
+
+      <div class="header-row">
+        <div>
+          <div class="date-text" id="today-label"></div>
+          <div class="date-sub">Daily routine check-in</div>
+        </div>
+        <button class="hist-link" onclick="showHistory()">
+          <i class="ti ti-calendar"></i> History
+        </button>
+      </div>
+
+      <div class="progress-summary">
+        <div class="ring-wrap">
+          <svg width="60" height="60" viewBox="0 0 60 60">
+            <circle cx="30" cy="30" r="24" fill="none" stroke="#E4E2DA" stroke-width="5"/>
+            <circle cx="30" cy="30" r="24" fill="none" stroke="#2D5F2E" stroke-width="5"
+              stroke-dasharray="150.8" id="ring-fill" stroke-dashoffset="150.8" stroke-linecap="round"/>
+          </svg>
+          <div class="ring-count" id="ring-count">0/5</div>
+        </div>
+        <div class="progress-info">
+          <div class="progress-title" id="progress-title">Let's get started!</div>
+          <div class="progress-sub" id="progress-sub">Log your activities for today</div>
+        </div>
+      </div>
+
+      <!-- Water -->
+      <div class="tracker-card" id="card-water">
+        <div class="tracker-row">
+          <div class="tracker-icon" style="background:var(--blue-light);color:var(--blue)"><i class="ti ti-droplet"></i></div>
+          <div class="tracker-info"><div class="tracker-title">Water Intake</div><div class="tracker-desc">Goal: 8 glasses (2L)</div></div>
+          <button class="check-btn" id="chk-water" onclick="toggleCheck('water')"><i class="ti ti-check"></i></button>
+        </div>
+        <div class="input-area">
+          <input type="range" min="0" max="12" step="1" value="0" id="water-slider" oninput="updateSlider('water',this.value)"/>
+          <span class="val-label" id="water-val">0 glasses</span>
+        </div>
+      </div>
+
+      <!-- Steps -->
+      <div class="tracker-card" id="card-steps">
+        <div class="tracker-row">
+          <div class="tracker-icon" style="background:var(--purple-light);color:var(--purple)"><i class="ti ti-shoe"></i></div>
+          <div class="tracker-info"><div class="tracker-title">Steps</div><div class="tracker-desc">Goal: 10,000 steps</div></div>
+          <button class="check-btn" id="chk-steps" onclick="toggleCheck('steps')"><i class="ti ti-check"></i></button>
+        </div>
+        <div class="input-area">
+          <input type="number" min="0" max="30000" step="100" value="0" id="steps-input" oninput="updateNumber('steps',this.value)" placeholder="Enter steps"/>
+          <span class="val-label" id="steps-val">0</span>
+        </div>
+      </div>
+
+      <!-- Workout -->
+      <div class="tracker-card" id="card-workout">
+        <div class="tracker-row">
+          <div class="tracker-icon" style="background:#E1F5EE;color:#0F6E56"><i class="ti ti-flame"></i></div>
+          <div class="tracker-info"><div class="tracker-title">Workout</div><div class="tracker-desc">Goal: 60 min (yoga / gym)</div></div>
+          <button class="check-btn" id="chk-workout" onclick="toggleCheck('workout')"><i class="ti ti-check"></i></button>
+        </div>
+        <div class="input-area">
+          <input type="range" min="0" max="120" step="5" value="0" id="workout-slider" oninput="updateSlider('workout',this.value)"/>
+          <span class="val-label" id="workout-val">0 min</span>
+        </div>
+      </div>
+
+      <!-- Squats -->
+      <div class="tracker-card" id="card-squats">
+        <div class="tracker-row">
+          <div class="tracker-icon" style="background:var(--amber-light);color:var(--amber)"><i class="ti ti-arrows-down-up"></i></div>
+          <div class="tracker-info"><div class="tracker-title">Squats</div><div class="tracker-desc">Goal: 10 squats</div></div>
+          <button class="check-btn" id="chk-squats" onclick="toggleCheck('squats')"><i class="ti ti-check"></i></button>
+        </div>
+        <div class="input-area">
+          <input type="range" min="0" max="50" step="1" value="0" id="squats-slider" oninput="updateSlider('squats',this.value)"/>
+          <span class="val-label" id="squats-val">0 reps</span>
+        </div>
+      </div>
+
+      <!-- Push-ups -->
+      <div class="tracker-card" id="card-pushups">
+        <div class="tracker-row">
+          <div class="tracker-icon" style="background:#FBEAF0;color:#993556"><i class="ti ti-man"></i></div>
+          <div class="tracker-info"><div class="tracker-title">Push-ups</div><div class="tracker-desc">Goal: 10 push-ups</div></div>
+          <button class="check-btn" id="chk-pushups" onclick="toggleCheck('pushups')"><i class="ti ti-check"></i></button>
+        </div>
+        <div class="input-area">
+          <input type="range" min="0" max="50" step="1" value="0" id="pushups-slider" oninput="updateSlider('pushups',this.value)"/>
+          <span class="val-label" id="pushups-val">0 reps</span>
+        </div>
+      </div>
+
+      <button class="save-btn" id="save-btn" onclick="saveDay()">
+        <i class="ti ti-device-floppy"></i> Save today's log
+      </button>
+      <div class="saving-indicator" id="saving-indicator"></div>
+    </div>
+
+    <!-- HISTORY -->
+    <div class="screen" id="screen-history">
+      <div class="cal-header">
+        <button class="back-btn" onclick="showTracker()"><i class="ti ti-arrow-left"></i> Back to today</button>
+        <div class="cal-nav">
+          <button class="cal-nav-btn" onclick="changeMonth(-1)"><i class="ti ti-chevron-left"></i></button>
+          <span class="cal-month" id="cal-month-label"></span>
+          <button class="cal-nav-btn" onclick="changeMonth(1)"><i class="ti ti-chevron-right"></i></button>
+        </div>
+      </div>
+
+      <div class="streak-stats">
+        <div class="stat-box"><div class="stat-val" id="stat-streak">0</div><div class="stat-lbl">🔥 Current streak</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-best">0</div><div class="stat-lbl">⭐ Best streak</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-perfect">0</div><div class="stat-lbl">✓ Perfect days</div></div>
+      </div>
+
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#EAF3DE;border:0.5px solid #3B6D11"></div> All goals met</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#FAEEDA;border:0.5px solid #854F0B"></div> Partial</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#F7F6F2;border:0.5px solid #E4E2DA"></div> No data</div>
+      </div>
+
+      <div class="cal-wrap">
+        <div class="cal-grid" id="cal-day-labels"></div>
+        <div class="cal-grid" style="margin-top:4px" id="cal-cells"></div>
+      </div>
+      <div id="day-detail-wrap"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const GOALS={water:8,steps:10000,workout:60,squats:10,pushups:10};
+  const KEYS=['water','steps','workout','squats','pushups'];
+  const ICONS={water:'ti-droplet',steps:'ti-shoe',workout:'ti-flame',squats:'ti-arrows-down-up',pushups:'ti-man'};
+  const LABELS={water:'Water intake',steps:'Steps',workout:'Workout',squats:'Squats',pushups:'Push-ups'};
+
+  let checks={water:false,steps:false,workout:false,squats:false,pushups:false};
+  let vals={water:0,steps:0,workout:0,squats:0,pushups:0};
+  let calYear, calMonth;
+  const now=new Date();
+  const todayKey=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+
+  const opts={weekday:'long',year:'numeric',month:'long',day:'numeric'};
+  document.getElementById('today-label').textContent=now.toLocaleDateString('en-IN',opts);
+  calYear=now.getFullYear(); calMonth=now.getMonth();
+
+  function restoreUI(){
+    KEYS.forEach(k=>{
+      if(k==='steps'){
+        document.getElementById('steps-input').value=vals[k];
+        document.getElementById('steps-val').textContent=Number(vals[k]).toLocaleString();
+      } else {
+        document.getElementById(k+'-slider').value=vals[k];
+        if(k==='water') document.getElementById('water-val').textContent=vals[k]+' glasses';
+        else if(k==='workout') document.getElementById('workout-val').textContent=vals[k]+' min';
+        else document.getElementById(k+'-val').textContent=vals[k]+' reps';
+      }
+      document.getElementById('chk-'+k).classList.toggle('done',checks[k]);
+      document.getElementById('card-'+k).classList.toggle('done',checks[k]);
+    });
+  }
+
+  function updateSlider(key,v){
+    vals[key]=parseInt(v);
+    if(key==='water') document.getElementById('water-val').textContent=v+' glasses';
+    else if(key==='workout') document.getElementById('workout-val').textContent=v+' min';
+    else document.getElementById(key+'-val').textContent=v+' reps';
+    checks[key]=parseInt(v)>=GOALS[key];
+    document.getElementById('chk-'+key).classList.toggle('done',checks[key]);
+    document.getElementById('card-'+key).classList.toggle('done',checks[key]);
+    updateProgress();
+  }
+
+  function updateNumber(key,v){
+    vals[key]=parseInt(v)||0;
+    document.getElementById('steps-val').textContent=Number(vals[key]).toLocaleString();
+    checks[key]=vals[key]>=GOALS[key];
+    document.getElementById('chk-'+key).classList.toggle('done',checks[key]);
+    document.getElementById('card-'+key).classList.toggle('done',checks[key]);
+    updateProgress();
+  }
+
+  function toggleCheck(key){
+    checks[key]=!checks[key];
+    document.getElementById('chk-'+key).classList.toggle('done',checks[key]);
+    document.getElementById('card-'+key).classList.toggle('done',checks[key]);
+    updateProgress();
+  }
+
+  function updateProgress(){
+    const done=KEYS.filter(k=>checks[k]).length;
+    const circ=150.8;
+    document.getElementById('ring-fill').style.strokeDashoffset=Math.round(circ*(1-done/5));
+    document.getElementById('ring-count').textContent=done+'/5';
+    const titles=['Let\'s get started!','Good start, keep going!','Halfway there!','Almost done!','One more to go!','All done — great work! 🎉'];
+    const subs=['Log your activities for today','You\'re doing great','More than half your goals met','You\'re so close!','Just one goal left!','Perfect day! Save your log.'];
+    document.getElementById('progress-title').textContent=titles[done];
+    document.getElementById('progress-sub').textContent=subs[done];
+    document.getElementById('save-btn').classList.toggle('all-done',done===5);
+  }
+
+  async function saveDay(){
+    const btn=document.getElementById('save-btn');
+    const indicator=document.getElementById('saving-indicator');
+    btn.disabled=true;
+    btn.innerHTML='<i class="ti ti-loader"></i> Saving...';
+    indicator.textContent='';
+    try {
+      await window.saveToFirestore();
+      btn.innerHTML='<i class="ti ti-check"></i> Saved!';
+      indicator.textContent='✓ Synced to Firebase';
+      setTimeout(()=>{
+        btn.innerHTML='<i class="ti ti-device-floppy"></i> Save today\'s log';
+        btn.disabled=false;
+        indicator.textContent='';
+      },2000);
+    } catch(e) {
+      btn.innerHTML='<i class="ti ti-device-floppy"></i> Save today\'s log';
+      btn.disabled=false;
+      indicator.textContent='⚠ Save failed — check your Firebase config';
+      console.error(e);
+    }
+  }
+
+  async function showHistory(){
+    document.getElementById('screen-tracker').classList.remove('active');
+    document.getElementById('screen-history').classList.add('active');
+    document.getElementById('cal-cells').innerHTML='<div class="loading" style="grid-column:span 7">Loading...</div>';
+    const hist = await window.getHistory();
+    renderCalendar(hist);
+    computeStreaks(hist);
+  }
+
+  function showTracker(){
+    document.getElementById('screen-history').classList.remove('active');
+    document.getElementById('screen-tracker').classList.add('active');
+  }
+
+  function changeMonth(d){
+    calMonth+=d;
+    if(calMonth>11){calMonth=0;calYear++;}
+    if(calMonth<0){calMonth=11;calYear--;}
+    showHistory();
+  }
+
+  function renderCalendar(history){
+    document.getElementById('cal-month-label').textContent=MONTHS[calMonth]+' '+calYear;
+    document.getElementById('cal-day-labels').innerHTML=DAYS.map(d=>`<div class="cal-day-label">${d}</div>`).join('');
+    const first=new Date(calYear,calMonth,1).getDay();
+    const daysInMonth=new Date(calYear,calMonth+1,0).getDate();
+    const daysInPrev=new Date(calYear,calMonth,0).getDate();
+    const cells=[];
+    for(let i=0;i<first;i++) cells.push({day:daysInPrev-first+1+i,month:calMonth-1,year:calYear,other:true});
+    for(let d=1;d<=daysInMonth;d++) cells.push({day:d,month:calMonth,year:calYear,other:false});
+    const rem=42-cells.length;
+    for(let d=1;d<=rem;d++) cells.push({day:d,month:calMonth+1,year:calYear,other:true});
+    document.getElementById('cal-cells').innerHTML=cells.map(c=>{
+      const key=c.year+'-'+String(c.month+1).padStart(2,'0')+'-'+String(c.day).padStart(2,'0');
+      const isToday=key===todayKey;
+      const entry=history[key];
+      let cls='cal-cell';
+      let badge='';
+      if(c.other) cls+=' other-month';
+      else if(entry){
+        if(entry.score===5){cls+=' perfect';badge=`<span class="streak-badge">✓</span>`;}
+        else if(entry.score>0){cls+=' partial';badge=`<span class="streak-badge">${entry.score}/5</span>`;}
+      }
+      if(isToday&&!c.other) cls+=' today';
+      return `<div class="${cls}" onclick="showDayDetail('${key}','${c.day} ${MONTHS[c.month]} ${c.year}',${JSON.stringify(history).replace(/"/g,'&quot;')})">${c.day}${badge}</div>`;
+    }).join('');
+    document.getElementById('day-detail-wrap').innerHTML='';
+  }
+
+  function showDayDetail(key,label,historyStr){
+    const history = typeof historyStr === 'string' ? JSON.parse(historyStr.replace(/&quot;/g,'"')) : historyStr;
+    const entry=history[key];
+    const wrap=document.getElementById('day-detail-wrap');
+    if(!entry){wrap.innerHTML=`<div class="day-detail"><div class="day-detail-title">${label}</div><div style="font-size:13px;color:var(--text-tertiary);padding:8px 0">No data logged for this day.</div></div>`;return;}
+    const display={water:v=>v+' / 8 glasses',steps:v=>Number(v).toLocaleString()+' / 10,000',workout:v=>v+' / 60 min',squats:v=>v+' / 10 reps',pushups:v=>v+' / 10 reps'};
+    wrap.innerHTML=`<div class="day-detail">
+      <div class="day-detail-title">${label} — ${entry.score===5?'✅ Perfect day':'⚡ '+entry.score+'/5 goals'}</div>
+      ${KEYS.map(k=>`<div class="detail-row">
+        <span class="detail-label"><i class="ti ${ICONS[k]}" style="font-size:14px"></i>${LABELS[k]}</span>
+        <span class="detail-val">${display[k](entry.vals?.[k]||0)} <span class="${entry.checks?.[k]?'tick':'cross'}">${entry.checks?.[k]?'✓':'✗'}</span></span>
+      </div>`).join('')}
+    </div>`;
+  }
+
+  function computeStreaks(history){
+    const allKeys=Object.keys(history).sort();
+    let perfect=0,tempStreak=0,best=0;
+    allKeys.forEach(k=>{
+      if(history[k]&&history[k].score===5){tempStreak++;perfect++;if(tempStreak>best)best=tempStreak;}
+      else tempStreak=0;
+    });
+    let cur=0;const d=new Date(now);
+    while(true){
+      const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      if(history[k]&&history[k].score===5){cur++;d.setDate(d.getDate()-1);}else break;
+    }
+    document.getElementById('stat-streak').textContent=cur;
+    document.getElementById('stat-best').textContent=best;
+    document.getElementById('stat-perfect').textContent=perfect;
+  }
+</script>
+</body>
+</html>
